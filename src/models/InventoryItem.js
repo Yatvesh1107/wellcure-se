@@ -70,6 +70,31 @@ const schema =
         type: Date,
       },
 
+      batches: [
+        {
+          quantity: {
+            type: Number,
+            default: 0,
+          },
+          expiryDate: {
+            type: Date,
+            default: null,
+          },
+          purchasePrice: {
+            type: Number,
+            default: 0,
+          },
+          purchaseNo: {
+            type: String,
+            default: "",
+          },
+          stockInDate: {
+            type: Date,
+            default: Date.now,
+          },
+        },
+      ],
+
       billFile: {
         type: String,
         default: "",

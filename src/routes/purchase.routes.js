@@ -37,7 +37,7 @@ const uploadBill = multer({
 router.post(
   "/",
   auth,
-  role("ADMIN", "FRANCHISE", "INVENTORY_MANAGER", "RECEPTIONIST"),
+  role("SUPER_ADMIN", "ADMIN", "FRANCHISE", "INVENTORY_MANAGER", "RECEPTIONIST", "DOCTOR"),
   uploadBill.single("billFile"),
   purchaseController.createPurchase
 );
@@ -47,7 +47,7 @@ router.get("/", auth, purchaseController.getPurchases);
 router.patch(
   "/:id/payment",
   auth,
-  role("ADMIN", "FRANCHISE", "INVENTORY_MANAGER", "RECEPTIONIST"),
+  role("SUPER_ADMIN", "ADMIN", "FRANCHISE", "INVENTORY_MANAGER", "RECEPTIONIST", "DOCTOR"),
   purchaseController.updatePurchasePayment
 );
 

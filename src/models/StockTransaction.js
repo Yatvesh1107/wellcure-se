@@ -15,7 +15,8 @@ const schema =
         enum: [
           "STOCK_IN",
           "STOCK_OUT",
-          "SALE"
+          "SALE",
+          "PURCHASE"
         ]
       },
 

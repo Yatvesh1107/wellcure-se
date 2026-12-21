@@ -15,6 +15,7 @@ const {
   buildPagination,
   escapeRegex,
 } = require("../utils/pagination");
+const { addBatchToItem, deductStockFEFO } = require("../utils/batchHelpers");
 
 const getFranchiseId = (currentUser) =>
   currentUser.role === "FRANCHISE"
@@ -157,7 +158,12 @@ const stockIn = async (
     throw new Error("Quantity must be greater than zero");
   }
 
-  item.currentStock += quantity;
+  addBatchToItem(item, {
+    quantity,
+    expiryDate: data.expiryDate || null,
+    purchasePrice: Number(data.purchasePrice) || 0,
+    purchaseNo: "STOCK_IN",
+  });
   const afterStock = item.currentStock;
 
   await item.save();
@@ -211,7 +217,7 @@ const stockOut = async (
   }
 
   const previousStock = item.currentStock;
-  item.currentStock -= quantity;
+  deductStockFEFO(item, quantity);
   const afterStock = item.currentStock;
 
   await item.save();

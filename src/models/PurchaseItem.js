@@ -27,6 +27,11 @@ const schema = new mongoose.Schema(
     totalAmount: {
       type: Number,
       required: true,
+    },
+
+    expiryDate: {
+      type: Date,
+      default: null,
     }
   },
   {

@@ -10,6 +10,7 @@ const {
   buildPagination,
   escapeRegex,
 } = require("../utils/pagination");
+const { deductStockFEFO } = require("../utils/batchHelpers");
 
 const getFranchiseId = (currentUser) =>
   currentUser.role === "FRANCHISE"
@@ -149,10 +150,10 @@ const createSale = async (currentUser, data) => {
   for (const requested of requestedItems) {
     const inventoryItem = inventoryById.get(requested.itemId);
     const previousStock = inventoryItem.currentStock;
-    const afterStock = previousStock - requested.quantity;
     const lineTotal = requested.quantity * inventoryItem.sellingPrice;
 
-    inventoryItem.currentStock = afterStock;
+    deductStockFEFO(inventoryItem, requested.quantity);
+    const afterStock = inventoryItem.currentStock;
     await inventoryItem.save();
 
     totalAmount += lineTotal;

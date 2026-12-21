@@ -2,6 +2,7 @@ const Purchase = require("../models/Purchase");
 const PurchaseItem = require("../models/PurchaseItem");
 const InventoryItem = require("../models/InventoryItem");
 const StockTransaction = require("../models/StockTransaction");
+const { addBatchToItem } = require("../utils/batchHelpers");
 
 const generatePurchaseNo = async () => {
   const lastPurchase = await Purchase.findOne().sort({ createdAt: -1 });
@@ -50,23 +51,35 @@ const createPurchase = async (currentUser, data) => {
     const lineTotal = qty * price;
     totalAmount += lineTotal;
 
+    const expiryDate = item.expiryDate ? new Date(item.expiryDate) : null;
+    const validExpiry =
+      expiryDate && !Number.isNaN(expiryDate.getTime()) ? expiryDate : null;
+
     await PurchaseItem.create({
       purchaseId: purchase._id,
       itemId: item.itemId,
       quantity: qty,
       purchasePrice: price,
       totalAmount: lineTotal,
+      expiryDate: validExpiry,
     });
 
-    inventoryItem.currentStock += qty;
-    if (price > 0) inventoryItem.purchasePrice = price;
-    inventoryItem.stockInDate = new Date();
+    const previousStock = inventoryItem.currentStock;
+    addBatchToItem(inventoryItem, {
+      quantity: qty,
+      expiryDate: validExpiry,
+      purchasePrice: price,
+      purchaseNo,
+    });
+    const afterStock = inventoryItem.currentStock;
     await inventoryItem.save();
 
     await StockTransaction.create({
       itemId: inventoryItem._id,
       type: "PURCHASE",
       quantity: qty,
+      previousStock,
+      afterStock,
       remarks: data.invoiceNo
         ? `Purchase ${purchaseNo} (Bill ${data.invoiceNo})`
         : `Purchase ${purchaseNo}`,
@@ -81,8 +94,9 @@ const createPurchase = async (currentUser, data) => {
 };
 
 const getPurchases = async (currentUser, query = {}) => {
+  const isNetworkRole = ["ADMIN", "SUPER_ADMIN"].includes(currentUser.role);
   const filter = {};
-  if (currentUser.role !== "ADMIN") {
+  if (!isNetworkRole) {
     filter.franchiseId = currentUser.franchiseId || currentUser._id;
   }
   if (query.paymentStatus && query.paymentStatus !== "ALL") {
@@ -133,8 +147,9 @@ const getPurchases = async (currentUser, query = {}) => {
 const updatePurchasePayment = async (currentUser, id, data) => {
   const purchase = await Purchase.findById(id);
   if (!purchase) throw new Error("Purchase bill not found");
+  const isNetworkRole = ["ADMIN", "SUPER_ADMIN"].includes(currentUser.role);
   if (
-    currentUser.role !== "ADMIN" &&
+    !isNetworkRole &&
     String(purchase.franchiseId) !==
       String(currentUser.franchiseId || currentUser._id)
   ) {
