@@ -4,150 +4,154 @@ const InventoryItem = require("../models/InventoryItem");
 const StockTransaction = require("../models/StockTransaction");
 
 const generatePurchaseNo = async () => {
-  const lastPurchase = await Purchase.findOne()
-    .sort({ createdAt: -1 });
-
-  if (!lastPurchase) {
+  const lastPurchase = await Purchase.findOne().sort({ createdAt: -1 });
+  if (!lastPurchase || !lastPurchase.purchaseNo) {
     return "PUR000001";
   }
-
-  const num = parseInt(
-    lastPurchase.purchaseNo.replace(
-      "PUR",
-      ""
-    )
-  );
-
-  return `PUR${String(
-    num + 1
-  ).padStart(6, "0")}`;
+  const num = parseInt(lastPurchase.purchaseNo.replace("PUR", ""), 10) || 0;
+  return `PUR${String(num + 1).padStart(6, "0")}`;
 };
 
-const createPurchase = async (
-  currentUser,
-  data
-) => {
+const createPurchase = async (currentUser, data) => {
+  if (!Array.isArray(data.items) || data.items.length === 0) {
+    throw new Error("Please add at least one medicine to the purchase bill.");
+  }
 
-  const purchaseNo =
-    await generatePurchaseNo();
-
+  const purchaseNo = await generatePurchaseNo();
   let totalAmount = 0;
 
-  const purchase =
-    await Purchase.create({
-      purchaseNo,
-      supplierId:
-        data.supplierId,
-      invoiceNo:
-        data.invoiceNo,
-
-      franchiseId:
-        currentUser.franchiseId ||
-        currentUser._id,
-
-      createdBy:
-        currentUser._id,
-    });
+  const purchase = await Purchase.create({
+    purchaseNo,
+    supplierId: data.supplierId || undefined,
+    supplierName: (data.supplierName || "").trim(),
+    invoiceNo: (data.invoiceNo || "").trim(),
+    advanceAmount: Number(data.advanceAmount) || 0,
+    paymentStatus: data.paymentStatus || "PENDING",
+    paymentDate: data.paymentDate ? new Date(data.paymentDate) : new Date(),
+    billFile: data.billFile || "",
+    billFileName: data.billFileName || "",
+    remarks: (data.remarks || "").trim(),
+    franchiseId: currentUser.franchiseId || currentUser._id,
+    createdBy: currentUser._id,
+  });
 
   for (const item of data.items) {
-
-    const inventoryItem =
-      await InventoryItem.findById(
-        item.itemId
-      );
-
+    const inventoryItem = await InventoryItem.findById(item.itemId);
     if (!inventoryItem) {
-      throw new Error(
-        "Inventory Item Not Found"
-      );
+      throw new Error("Inventory Item Not Found");
     }
 
-    const lineTotal =
-      item.quantity *
-      item.purchasePrice;
+    const qty = Number(item.quantity);
+    const price = Number(item.purchasePrice ?? inventoryItem.purchasePrice ?? 0);
+    if (!qty || qty <= 0) {
+      throw new Error(`Invalid quantity for ${inventoryItem.itemName}`);
+    }
 
+    const lineTotal = qty * price;
     totalAmount += lineTotal;
 
     await PurchaseItem.create({
-      purchaseId:
-        purchase._id,
-
-      itemId:
-        item.itemId,
-
-      quantity:
-        item.quantity,
-
-      purchasePrice:
-        item.purchasePrice,
-
-      totalAmount:
-        lineTotal,
+      purchaseId: purchase._id,
+      itemId: item.itemId,
+      quantity: qty,
+      purchasePrice: price,
+      totalAmount: lineTotal,
     });
 
-    inventoryItem.currentStock +=
-      Number(item.quantity);
-
-    inventoryItem.purchasePrice =
-      item.purchasePrice;
-
+    inventoryItem.currentStock += qty;
+    if (price > 0) inventoryItem.purchasePrice = price;
+    inventoryItem.stockInDate = new Date();
     await inventoryItem.save();
 
     await StockTransaction.create({
-      itemId:
-        inventoryItem._id,
-
-      type:
-        "PURCHASE",
-
-      quantity:
-        item.quantity,
-
-      remarks:
-        `Purchase ${purchaseNo}`,
-
-      franchiseId:
-        inventoryItem.franchiseId,
-
-      createdBy:
-        currentUser._id,
+      itemId: inventoryItem._id,
+      type: "PURCHASE",
+      quantity: qty,
+      remarks: data.invoiceNo
+        ? `Purchase ${purchaseNo} (Bill ${data.invoiceNo})`
+        : `Purchase ${purchaseNo}`,
+      franchiseId: inventoryItem.franchiseId,
+      createdBy: currentUser._id,
     });
-
   }
 
-  purchase.totalAmount =
-    totalAmount;
-
+  purchase.totalAmount = totalAmount;
   await purchase.save();
-
   return purchase;
-
 };
 
-const getPurchases = async (
-  currentUser
-) => {
+const getPurchases = async (currentUser, query = {}) => {
+  const filter = {};
+  if (currentUser.role !== "ADMIN") {
+    filter.franchiseId = currentUser.franchiseId || currentUser._id;
+  }
+  if (query.paymentStatus && query.paymentStatus !== "ALL") {
+    filter.paymentStatus = query.paymentStatus;
+  }
 
-  const franchiseId =
-    currentUser.role ===
-    "FRANCHISE"
-      ? currentUser._id
-      : currentUser.franchiseId;
+  const purchases = await Purchase.find(filter)
+    .populate("supplierId", "name phone")
+    .populate("franchiseId", "fullName")
+    .sort({ createdAt: -1 })
+    .lean();
 
-  return await Purchase.find({
-    franchiseId
+  const purchaseIds = purchases.map((p) => p._id);
+  const allItems = await PurchaseItem.find({
+    purchaseId: { $in: purchaseIds },
   })
-    .populate(
-      "supplierId",
-      "supplierName mobile"
-    )
-    .sort({
-      createdAt: -1
-    });
+    .populate("itemId", "itemName companyName unit")
+    .lean();
 
+  const itemsByPurchase = {};
+  for (const pi of allItems) {
+    const key = String(pi.purchaseId);
+    (itemsByPurchase[key] ||= []).push(pi);
+  }
+
+  let enriched = purchases.map((p) => ({
+    ...p,
+    supplierName: p.supplierName || p.supplierId?.name || "",
+    items: itemsByPurchase[String(p._id)] || [],
+  }));
+
+  if (query.search && query.search.trim()) {
+    const q = query.search.trim().toLowerCase();
+    enriched = enriched.filter(
+      (p) =>
+        p.purchaseNo?.toLowerCase().includes(q) ||
+        p.invoiceNo?.toLowerCase().includes(q) ||
+        p.supplierName?.toLowerCase().includes(q) ||
+        p.items.some((it) =>
+          it.itemId?.itemName?.toLowerCase().includes(q)
+        )
+    );
+  }
+
+  return enriched;
+};
+
+const updatePurchasePayment = async (currentUser, id, data) => {
+  const purchase = await Purchase.findById(id);
+  if (!purchase) throw new Error("Purchase bill not found");
+  if (
+    currentUser.role !== "ADMIN" &&
+    String(purchase.franchiseId) !==
+      String(currentUser.franchiseId || currentUser._id)
+  ) {
+    throw new Error("Unauthorized to update this purchase bill");
+  }
+
+  if (data.paymentStatus) purchase.paymentStatus = data.paymentStatus;
+  if (data.advanceAmount != null) {
+    purchase.advanceAmount = Number(data.advanceAmount);
+  }
+  if (data.paymentDate) purchase.paymentDate = new Date(data.paymentDate);
+  await purchase.save();
+  return purchase;
 };
 
 module.exports = {
   createPurchase,
-  getPurchases
+  getPurchases,
+  updatePurchasePayment,
 };

@@ -3,21 +3,28 @@ const mongoose = require("mongoose");
 const schema =
   new mongoose.Schema(
     {
-      itemCode: {
+      companyName: {
         type: String,
-        unique: true,
-        required: true,
         trim: true,
+        default: "",
       },
 
       itemName: {
         type: String,
         required: true,
+        trim: true,
       },
+
+      supplierName: {
+        type: String,
+        trim: true,
+        default: "",
+      },
+
       supplierId: {
-  type: mongoose.Schema.Types.ObjectId,
-  ref: "Supplier"
-},
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "Supplier"
+      },
 
       categoryId: {
         type:
@@ -28,6 +35,11 @@ const schema =
 
       unit: {
         type: String,
+      },
+
+      mrp: {
+        type: Number,
+        default: 0,
       },
 
       purchasePrice: {
@@ -49,9 +61,38 @@ const schema =
         type: Number,
         default: 0,
       },
-      
+
+      stockInDate: {
+        type: Date,
+      },
+
       expiryDate: {
         type: Date,
+      },
+
+      billFile: {
+        type: String,
+        default: "",
+      },
+
+      billFileName: {
+        type: String,
+        default: "",
+      },
+
+      paymentStatus: {
+        type: String,
+        enum: ["PAID", "PENDING"],
+        default: "PENDING",
+      },
+
+      paymentDate: {
+        type: Date,
+      },
+
+      advanceAmount: {
+        type: Number,
+        default: 0,
       },
 
       franchiseId: {

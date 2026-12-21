@@ -11,14 +11,54 @@ const purchaseSchema = new mongoose.Schema(
     supplierId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Supplier",
-      required: true,
     },
 
-    invoiceNo: String,
+    supplierName: {
+      type: String,
+      trim: true,
+      default: "",
+    },
+
+    invoiceNo: {
+      type: String,
+      trim: true,
+      default: "",
+    },
 
     totalAmount: {
       type: Number,
       default: 0,
+    },
+
+    advanceAmount: {
+      type: Number,
+      default: 0,
+    },
+
+    paymentStatus: {
+      type: String,
+      enum: ["PAID", "PENDING", "PARTIAL"],
+      default: "PENDING",
+    },
+
+    paymentDate: {
+      type: Date,
+    },
+
+    billFile: {
+      type: String,
+      default: "",
+    },
+
+    billFileName: {
+      type: String,
+      default: "",
+    },
+
+    remarks: {
+      type: String,
+      trim: true,
+      default: "",
     },
 
     franchiseId: {
@@ -37,8 +77,4 @@ const purchaseSchema = new mongoose.Schema(
   }
 );
 
-module.exports =
-  mongoose.model(
-    "Purchase",
-    purchaseSchema
-  );
+module.exports = mongoose.model("Purchase", purchaseSchema);

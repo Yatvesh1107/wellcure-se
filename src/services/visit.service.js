@@ -2,8 +2,43 @@
 const Visit = require("../models/Visit");
 const Patient = require("../models/Patient");
 
+const buildBillingFields = (data = {}) => {
+  const casePaperFee = Math.max(0, Number(data.casePaperFee) || 0);
+  const consultationFee = Math.max(0, Number(data.consultationFee) || 0);
+  const medicineFee = Math.max(0, Number(data.medicineFee) || 0);
+  const discount = Math.max(0, Number(data.discount) || 0);
+  const computedTotal = Math.max(0, casePaperFee + consultationFee + medicineFee - discount);
+  const totalAmount =
+    data.totalAmount !== undefined && data.totalAmount !== ""
+      ? Math.max(0, Number(data.totalAmount) || 0)
+      : computedTotal;
+
+  const hasPaidInput = data.paidAmount !== undefined && data.paidAmount !== "" && data.paidAmount !== null;
+  const rawPaid = hasPaidInput ? Number(data.paidAmount) || 0 : totalAmount;
+  const paidAmount = Math.min(totalAmount, Math.max(0, rawPaid));
+  const balanceDue = Math.max(0, totalAmount - paidAmount);
+
+  const paymentStatus =
+    totalAmount === 0 || balanceDue === 0
+      ? "PAID"
+      : paidAmount > 0
+      ? "PARTIAL"
+      : "PENDING";
+
+  return {
+    casePaperFee,
+    consultationFee,
+    medicineFee,
+    discount,
+    totalAmount,
+    paidAmount,
+    balanceDue,
+    paymentStatus,
+  };
+};
+
 const createVisit = async (currentUser, data) => {
-  let { patientId, doctorId, remarks, consultationType, consultationFee, paymentMode } = data;
+  let { patientId, doctorId, remarks, consultationType, paymentMode } = data;
 
   if (currentUser.role === "DOCTOR") {
     doctorId = currentUser._id;
@@ -45,12 +80,14 @@ const createVisit = async (currentUser, data) => {
     visitDate: { $gte: startOfDay, $lte: endOfDay },
   });
 
+  const billing = buildBillingFields(data);
+
   const visit = await Visit.create({
     patientId,
     doctorId,
     remarks,
     consultationType: consultationType || "",
-    consultationFee: Number(consultationFee) || 0,
+    ...billing,
     paymentMode: paymentMode || "",
     tokenNumber: visitCount + 1,
     franchiseId: currentUser.franchiseId || currentUser._id,
@@ -97,7 +134,28 @@ const updateVisit = async (visitId, data) => {
   const visit = await Visit.findById(visitId);
   if (!visit) throw new Error("Visit Not Found");
 
-  const updatedVisit = await Visit.findByIdAndUpdate(visitId, data, {
+  const payload = { ...data };
+  const billingKeys = [
+    "casePaperFee",
+    "consultationFee",
+    "medicineFee",
+    "discount",
+    "totalAmount",
+    "paidAmount",
+  ];
+  if (billingKeys.some((key) => key in data)) {
+    const merged = {
+      casePaperFee: data.casePaperFee ?? visit.casePaperFee,
+      consultationFee: data.consultationFee ?? visit.consultationFee,
+      medicineFee: data.medicineFee ?? visit.medicineFee,
+      discount: data.discount ?? visit.discount,
+      totalAmount: data.totalAmount,
+      paidAmount: data.paidAmount ?? visit.paidAmount,
+    };
+    Object.assign(payload, buildBillingFields(merged));
+  }
+
+  const updatedVisit = await Visit.findByIdAndUpdate(visitId, payload, {
     new: true,
   });
 

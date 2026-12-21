@@ -55,7 +55,8 @@ const createItem =
       const result =
         await inventoryService.createItem(
           req.user,
-          req.body
+          req.body,
+          req.file
         );
 
       res.status(201).json({
@@ -77,7 +78,12 @@ const createItem =
 
 const updateItem = async (req, res) => {
   try {
-    const result = await inventoryService.updateItem(req.user, req.params.id, req.body);
+    const result = await inventoryService.updateItem(
+      req.user,
+      req.params.id,
+      req.body,
+      req.file
+    );
     res.status(200).json({
       success: true,
       message: "Item updated successfully",

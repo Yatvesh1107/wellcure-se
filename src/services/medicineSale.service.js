@@ -190,26 +190,33 @@ const createSale = async (currentUser, data) => {
 };
 
 const getSales = async (currentUser, query = {}) => {
+  const isNetworkRole = ["ADMIN", "SUPER_ADMIN"].includes(currentUser.role);
   const franchiseId = getFranchiseId(currentUser);
-  const filter = { franchiseId };
+  const filter = isNetworkRole
+    ? (query.franchiseId ? { franchiseId: query.franchiseId } : {})
+    : { franchiseId };
   const search = query.search?.trim();
 
   if (search) {
     const regex = new RegExp(escapeRegex(search), "i");
+    const patientFilter = {
+      ...(filter.franchiseId ? { franchiseId: filter.franchiseId } : {}),
+      $or: [
+        { firstName: regex },
+        { lastName: regex },
+        { uhid: regex },
+      ],
+    };
+    const doctorFilter = {
+      role: "DOCTOR",
+      ...(filter.franchiseId
+        ? { $or: [{ franchiseId: filter.franchiseId }, { parentId: filter.franchiseId }] }
+        : {}),
+      fullName: regex,
+    };
     const [patientIds, doctorIds] = await Promise.all([
-      Patient.find({
-        franchiseId,
-        $or: [
-          { firstName: regex },
-          { lastName: regex },
-          { uhid: regex },
-        ],
-      }).distinct("_id"),
-      User.find({
-        role: "DOCTOR",
-        $or: [{ franchiseId }, { parentId: franchiseId }],
-        fullName: regex,
-      }).distinct("_id"),
+      Patient.find(patientFilter).distinct("_id"),
+      User.find(doctorFilter).distinct("_id"),
     ]);
 
     filter.$or = [
@@ -223,6 +230,7 @@ const getSales = async (currentUser, query = {}) => {
   let saleQuery = MedicineSale.find(filter)
     .populate("patientId", "uhid firstName lastName")
     .populate("doctorId", "fullName")
+    .populate("franchiseId", "fullName")
     .sort({ createdAt: -1 });
 
   if (pagination.requested) {
@@ -236,7 +244,7 @@ const getSales = async (currentUser, query = {}) => {
 
   const lineItems = await MedicineSaleItem.find({
     saleId: { $in: sales.map((sale) => sale._id) },
-  }).populate("itemId", "itemName itemCode unit");
+  }).populate("itemId", "itemName companyName unit");
 
   const itemsBySale = lineItems.reduce((map, item) => {
     const key = String(item.saleId);

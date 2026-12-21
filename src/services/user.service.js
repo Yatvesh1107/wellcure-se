@@ -13,7 +13,7 @@ const ADMIN_STATS_TTL = 30 * 1000;
 
 const REVENUE_SOURCES = [
   { model: () => MedicineSale, sum: "$totalAmount", field: "medicine" },
-  { model: () => Visit, sum: "$consultationFee", field: "consultation" },
+  { model: () => Visit, sum: { $ifNull: ["$paidAmount", "$consultationFee"] }, field: "consultation" },
   { model: () => Treatment, sum: "$billing.paid", field: "treatment" },
 ];
 
@@ -79,13 +79,21 @@ const getRevenueSnapshot = () =>
       });
     });
 
-    const all = Array.from(rows.values()).sort(
-      (a, b) => b.total - a.total || a.franchiseName.localeCompare(b.franchiseName)
-    );
+    const all = Array.from(rows.values())
+      .map((row) => ({
+        ...row,
+        patientsRevenue: row.consultation + row.treatment,
+        inventoryRevenue: row.medicine,
+      }))
+      .sort(
+        (a, b) => b.total - a.total || a.franchiseName.localeCompare(b.franchiseName)
+      );
 
     return {
       all,
       totalRevenue: all.reduce((sum, row) => sum + row.total, 0),
+      patientsRevenue: all.reduce((sum, row) => sum + row.patientsRevenue, 0),
+      inventoryRevenue: all.reduce((sum, row) => sum + row.inventoryRevenue, 0),
       topPerforming: all[0]?.franchiseName || null,
       totalFranchises: all.length,
       totalDoctors: counts[0],
@@ -109,6 +117,8 @@ const getAdminStats = async (currentUser, query = {}) => {
   return {
     overall: {
       totalRevenue: snapshot.totalRevenue,
+      patientsRevenue: snapshot.patientsRevenue,
+      inventoryRevenue: snapshot.inventoryRevenue,
       totalFranchises: snapshot.totalFranchises,
       totalDoctors: snapshot.totalDoctors,
       totalPatients: snapshot.totalPatients,
@@ -143,7 +153,7 @@ const getAdminSystemOverview = async (filters = {}) => {
 
   const consultationRevenue = await Visit.aggregate([
     { $match: dateFilter },
-    { $group: { _id: null, total: { $sum: "$consultationFee" } } }
+    { $group: { _id: null, total: { $sum: { $ifNull: ["$paidAmount", "$consultationFee"] } } } }
   ]);
 
   const treatmentRevenue = await Treatment.aggregate([
@@ -179,7 +189,7 @@ const getAdminSystemOverview = async (filters = {}) => {
 
   const visitByFranchise = await Visit.aggregate([
     { $match: dateFilter },
-    { $group: { _id: "$franchiseId", consultation: { $sum: "$consultationFee" } } }
+    { $group: { _id: "$franchiseId", consultation: { $sum: { $ifNull: ["$paidAmount", "$consultationFee"] } } } }
   ]);
 
   // Combine into a clean map
@@ -215,6 +225,8 @@ const getAdminSystemOverview = async (filters = {}) => {
   return {
     summary: {
       totalRevenue: (totalRevenueMS[0]?.total || 0) + (consultationRevenue[0]?.total || 0) + (treatmentRevenue[0]?.total || 0),
+      patientsRevenue: (consultationRevenue[0]?.total || 0) + (treatmentRevenue[0]?.total || 0),
+      inventoryRevenue: totalRevenueMS[0]?.total || 0,
       franchises: totalFranchises,
       doctors: totalDoctors,
       patients: totalPatients
@@ -294,7 +306,7 @@ const getFranchiseStats = async (currentUser) => {
   // Aggregate Consultation Fees Revenue
   const visitConsultations = await Visit.aggregate([
     { $match: { franchiseId: franchiseId } },
-    { $group: { _id: null, total: { $sum: "$consultationFee" } } },
+    { $group: { _id: null, total: { $sum: { $ifNull: ["$paidAmount", "$consultationFee"] } } } },
   ]);
 
   // Aggregate Treatment Revenue (paid amount)
@@ -329,6 +341,8 @@ const getFranchiseStats = async (currentUser) => {
       medicine: medicineRev,
       consultation: visitRev,
       treatment: treatRev,
+      patientsRevenue: visitRev + treatRev,
+      inventoryRevenue: medicineRev,
       total: medicineRev + visitRev + treatRev,
     },
     counts: {
@@ -640,11 +654,12 @@ const getRevenueAnalytics = async (currentUser, filters = {}) => {
       uhid: v.patientId?.uhid,
       doctorName: v.doctorId?.fullName,
       treatmentType: "Consultation",
-      amount: v.consultationFee,
-      discount: 0,
-      paidAmount: v.consultationFee,
+      amount: v.totalAmount ?? v.consultationFee,
+      discount: v.discount ?? 0,
+      paidAmount: v.paidAmount ?? v.consultationFee,
+      balanceDue: v.balanceDue ?? 0,
       paymentMethod: v.paymentMode || "CASH",
-      status: "PAID",
+      status: v.paymentStatus || "PAID",
       type: "CONSULTATION"
     })),
     ...sales.map(s => ({
@@ -688,6 +703,8 @@ const getRevenueAnalytics = async (currentUser, filters = {}) => {
 
   const summary = {
     totalRevenue: transactions.reduce((acc, t) => acc + t.paidAmount, 0),
+    patientsRevenue: transactions.filter(t => t.type === "CONSULTATION" || t.type === "TREATMENT").reduce((acc, t) => acc + t.paidAmount, 0),
+    inventoryRevenue: transactions.filter(t => t.type === "PHARMACY").reduce((acc, t) => acc + t.paidAmount, 0),
     todayRevenue: transactions.filter(t => new Date(t.date) >= today).reduce((acc, t) => acc + t.paidAmount, 0),
     thisMonthRevenue: transactions.filter(t => new Date(t.date) >= thisMonth).reduce((acc, t) => acc + t.paidAmount, 0),
     cashPayments: transactions.filter(t => t.paymentMethod === "CASH").reduce((acc, t) => acc + t.paidAmount, 0),

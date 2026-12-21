@@ -43,31 +43,81 @@ const createCategory = async (
 
 };
 
+let legacyItemCodeIndexChecked = false;
+
+const ensureLegacyItemCodeIndexDropped = async () => {
+  if (legacyItemCodeIndexChecked) return;
+  legacyItemCodeIndexChecked = true;
+  try {
+    await InventoryItem.collection.dropIndex("itemCode_1");
+  } catch {
+    // Index may already be absent or collection may not exist yet
+  }
+};
+
+const toNumberOrDefault = (val, fallback = 0) => {
+  if (val === undefined || val === null || val === "") return fallback;
+  const num = Number(val);
+  return Number.isFinite(num) ? num : fallback;
+};
+
+const toDateOrNull = (val) => {
+  if (val === undefined || val === null || val === "") return null;
+  const parsed = new Date(val);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+};
+
+/**
+ * Normalize multipart/JSON item payloads into InventoryItem fields.
+ */
+const buildItemPayload = (data, file) => {
+  const payload = { ...data };
+  delete payload.itemCode;
+
+  if ("mrp" in payload) payload.mrp = toNumberOrDefault(payload.mrp, 0);
+  if ("purchasePrice" in payload) payload.purchasePrice = toNumberOrDefault(payload.purchasePrice, 0);
+  if ("sellingPrice" in payload) payload.sellingPrice = toNumberOrDefault(payload.sellingPrice, 0);
+  if ("currentStock" in payload) payload.currentStock = toNumberOrDefault(payload.currentStock, 0);
+  if ("minimumStock" in payload) payload.minimumStock = toNumberOrDefault(payload.minimumStock, 0);
+  if ("advanceAmount" in payload) payload.advanceAmount = toNumberOrDefault(payload.advanceAmount, 0);
+
+  if ("stockInDate" in payload) payload.stockInDate = toDateOrNull(payload.stockInDate);
+  if ("expiryDate" in payload) payload.expiryDate = toDateOrNull(payload.expiryDate);
+  if ("paymentDate" in payload) payload.paymentDate = toDateOrNull(payload.paymentDate);
+
+  if (payload.categoryId === "") delete payload.categoryId;
+  if (payload.paymentStatus && !["PAID", "PENDING"].includes(payload.paymentStatus)) {
+    payload.paymentStatus = "PENDING";
+  }
+
+  if (file) {
+    payload.billFile = `/uploads/inventory-bills/${file.filename}`;
+    payload.billFileName = file.originalname;
+  }
+
+  return payload;
+};
+
 /*
 Create Item
 */
 
 const createItem = async (
   currentUser,
-  data
+  data,
+  file = null
 ) => {
+  await ensureLegacyItemCodeIndexDropped();
 
   const franchiseId =
     currentUser.franchiseId ||
     currentUser._id;
 
-  const existingItem = await InventoryItem.findOne({
-    franchiseId,
-    itemCode: data.itemCode,
-  });
-
-  if (existingItem) {
-    throw new Error("Item code already exists in this franchise");
-  }
+  const payload = buildItemPayload(data, file);
 
   const item =
     await InventoryItem.create({
-      ...data,
+      ...payload,
 
       franchiseId,
 
@@ -186,12 +236,19 @@ Get Items
 */
 
 const getItems = async (currentUser, query = {}) => {
+  const isNetworkRole = ["ADMIN", "SUPER_ADMIN"].includes(currentUser.role);
   const franchiseId = getFranchiseId(currentUser);
-  const filter = { franchiseId };
+  const filter = isNetworkRole
+    ? (query.franchiseId ? { franchiseId: query.franchiseId } : {})
+    : { franchiseId };
   const search = query.search?.trim();
 
   if (query.active === "true") {
     filter.isActive = true;
+  }
+
+  if (query.paymentStatus && ["PAID", "PENDING"].includes(query.paymentStatus)) {
+    filter.paymentStatus = query.paymentStatus;
   }
 
   if (query.excludeExpired === "true") {
@@ -207,7 +264,8 @@ const getItems = async (currentUser, query = {}) => {
     const regex = new RegExp(escapeRegex(search), "i");
     const searchOr = [
       { itemName: regex },
-      { itemCode: regex },
+      { companyName: regex },
+      { supplierName: regex },
       { unit: regex },
     ];
     if (filter.$or) {
@@ -224,6 +282,7 @@ const getItems = async (currentUser, query = {}) => {
       "categoryId",
       "name"
     )
+    .populate("franchiseId", "fullName")
     .sort({
       createdAt: -1,
     });
@@ -320,7 +379,7 @@ const getTransactions = async (currentUser, query = {}) => {
     const regex = new RegExp(escapeRegex(query.search.trim()), "i");
     const itemIds = await InventoryItem.find({
       franchiseId,
-      $or: [{ itemName: regex }, { itemCode: regex }],
+      $or: [{ itemName: regex }, { companyName: regex }],
     }).distinct("_id");
 
     filter.$or = [
@@ -331,7 +390,7 @@ const getTransactions = async (currentUser, query = {}) => {
 
   const pagination = getPagination(query);
   let transactionQuery = StockTransaction.find(filter)
-    .populate("itemId", "itemName itemCode unit")
+    .populate("itemId", "itemName companyName unit")
     .populate("createdBy", "fullName role")
     .sort({ createdAt: -1 });
 
@@ -364,25 +423,18 @@ const getTransactions = async (currentUser, query = {}) => {
   }
 
   return await StockTransaction.find({ franchiseId, type: "STOCK_OUT" })
-    .populate("itemId", "itemName itemCode unit")
+    .populate("itemId", "itemName companyName unit")
     .populate("createdBy", "fullName role")
     .sort({ createdAt: -1 });
   };
 
-  const updateItem = async (currentUser, id, updateData) => {
+  const updateItem = async (currentUser, id, updateData, file = null) => {
     const franchiseId = getFranchiseId(currentUser);
-    
-    // Do not allow updating itemCode to an existing one if it's not the same item
-    if (updateData.itemCode) {
-      const existing = await InventoryItem.findOne({ franchiseId, itemCode: updateData.itemCode });
-      if (existing && existing._id.toString() !== id) {
-        throw new Error("Item code already exists");
-      }
-    }
+    const payload = buildItemPayload(updateData, file);
 
     const item = await InventoryItem.findOneAndUpdate(
       { _id: id, franchiseId },
-      { $set: updateData },
+      { $set: payload },
       { new: true }
     ).populate("categoryId", "name");
 

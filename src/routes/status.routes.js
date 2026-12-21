@@ -48,7 +48,7 @@ router.get("/", (req, res) => {
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Server Status - DR SHIIVANAND</title>
+<title>Server Status - Wellcure</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -96,7 +96,7 @@ body { font-family: 'Inter', sans-serif; background: #f0f2f5; color: #1a1a2e; }
 </head>
 <body>
 <div class="topbar">
-  <h1><span class="dot"></span> DR SHIIVANAND · Server Monitor</h1>
+  <h1><span class="dot"></span> Wellcure · Server Monitor</h1>
   <span class="time" id="clock">--</span>
 </div>
 <div class="container">

@@ -55,7 +55,7 @@ app.use(cors());
 
 app.use(statusMonitor({
   path: "/status",
-  title: "DR SHIIVANAND - Server Status",
+  title: "wellcure - Server Status",
   theme: "default.css",
   spans: [{
     interval: 1,

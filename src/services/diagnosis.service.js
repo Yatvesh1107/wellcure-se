@@ -333,7 +333,7 @@ const getDiagnosisByPatient =
     })
       .populate(
         "prescription.itemId",
-        "itemName itemCode unit currentStock sellingPrice"
+        "itemName companyName unit currentStock sellingPrice"
       )
       .populate(
         "doctorId",

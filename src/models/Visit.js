@@ -34,9 +34,38 @@ const visitSchema = new mongoose.Schema(
       type: String,
       default: "",
     },
+    casePaperFee: {
+      type: Number,
+      default: 0,
+    },
     consultationFee: {
       type: Number,
       default: 0,
+    },
+    medicineFee: {
+      type: Number,
+      default: 0,
+    },
+    discount: {
+      type: Number,
+      default: 0,
+    },
+    totalAmount: {
+      type: Number,
+      default: 0,
+    },
+    paidAmount: {
+      type: Number,
+      default: 0,
+    },
+    balanceDue: {
+      type: Number,
+      default: 0,
+    },
+    paymentStatus: {
+      type: String,
+      enum: ["PAID", "PARTIAL", "PENDING"],
+      default: "PAID",
     },
     paymentMode: {
       type: String,
