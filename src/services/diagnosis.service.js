@@ -100,7 +100,9 @@ const attachAmounts = async (diagnoses) => {
     ]),
     Visit.find({
       patientId: diagnoses[0].patientId,
-    }).select("doctorId visitDate consultationFee status"),
+    }).select(
+      "doctorId visitDate casePaperFee consultationFee medicineFee discount totalAmount paidAmount balanceDue status"
+    ),
   ]);
 
   const treatmentById = new Map(
@@ -118,7 +120,7 @@ const attachAmounts = async (diagnoses) => {
   diagnoses.forEach((d) => {
     const id = String(d._id);
     const treatment = treatmentById.get(id) || 0;
-    const medicine = medicineById.get(id) || 0;
+    const medicineSaleTotal = medicineById.get(id) || 0;
 
     // doctorId is populated on diagnoses, so it is an object here.
     const doctorId = String(d.doctorId?._id || d.doctorId || "");
@@ -128,10 +130,9 @@ const attachAmounts = async (diagnoses) => {
       (v) => v.status !== "CANCELLED"
     );
 
-    let consultation = 0;
+    let best = null;
     if (candidates.length > 0 && d.createdAt) {
       const target = new Date(d.createdAt).getTime();
-      let best = null;
       let bestDiff = Infinity;
 
       candidates.forEach((v) => {
@@ -142,15 +143,32 @@ const attachAmounts = async (diagnoses) => {
           best = v;
         }
       });
-
-      if (best) consultation = best.consultationFee || 0;
     }
 
+    const casePaper = best ? Number(best.casePaperFee) || 0 : 0;
+    const consultation = best ? Number(best.consultationFee) || 0 : 0;
+    const visitMedicine = best ? Number(best.medicineFee) || 0 : 0;
+    const discount = best ? Number(best.discount) || 0 : 0;
+    const medicine = visitMedicine + medicineSaleTotal;
+
+    const total = Math.max(0, casePaper + consultation + medicine + treatment - discount);
+    const visitPaid = best
+      ? Number(
+          best.paidAmount ?? Math.max(0, casePaper + consultation + visitMedicine - discount)
+        ) || 0
+      : 0;
+    const paid = Math.max(0, visitPaid + treatment + medicineSaleTotal);
+    const balanceDue = Math.max(0, total - paid);
+
     d.amount = {
+      casePaper,
       consultation,
-      treatment,
       medicine,
-      total: consultation + treatment + medicine,
+      treatment,
+      discount,
+      total,
+      paid,
+      balanceDue,
     };
   });
 };
@@ -246,24 +264,55 @@ const createDiagnosis = async (
     );
   }
 
-  // Mark today's visit as completed
+  // Mark today's visit as completed and record consultation/medicine fees
+  let targetVisit = null;
   if (data.visitId) {
-    await Visit.findByIdAndUpdate(data.visitId, { status: "COMPLETED" });
+    targetVisit = await Visit.findById(data.visitId);
   } else {
     const startOfDay = new Date();
     startOfDay.setHours(0, 0, 0, 0);
     const endOfDay = new Date();
     endOfDay.setHours(23, 59, 59, 999);
 
-    await Visit.findOneAndUpdate(
-      {
-        patientId: data.patientId,
-        doctorId: currentUser._id,
-        visitDate: { $gte: startOfDay, $lte: endOfDay },
-        status: "WAITING",
-      },
-      { status: "COMPLETED" }
-    );
+    targetVisit = await Visit.findOne({
+      patientId: data.patientId,
+      doctorId: currentUser._id,
+      visitDate: { $gte: startOfDay, $lte: endOfDay },
+      status: "WAITING",
+    });
+  }
+
+  if (targetVisit) {
+    targetVisit.status = "COMPLETED";
+
+    const cb = data.consultationBilling;
+    if (cb && typeof cb === "object") {
+      const casePaperFee = Math.max(0, Number(targetVisit.casePaperFee) || 0);
+      const consultationFee = Math.max(0, Number(cb.consultationFee) || 0);
+      const medicineFee = Math.max(0, Number(cb.medicineFee) || 0);
+      const discount = Math.max(0, Number(targetVisit.discount || 0) + (Number(cb.discount) || 0));
+      const totalAmount = Math.max(0, casePaperFee + consultationFee + medicineFee - discount);
+      const previouslyPaid = Math.max(0, Number(targetVisit.paidAmount) || 0);
+      const paidNow = Math.max(0, Number(cb.paidNow) || 0);
+      const paidAmount = Math.min(totalAmount, previouslyPaid + paidNow);
+      const balanceDue = Math.max(0, totalAmount - paidAmount);
+
+      targetVisit.consultationFee = consultationFee;
+      targetVisit.medicineFee = medicineFee;
+      targetVisit.discount = discount;
+      targetVisit.totalAmount = totalAmount;
+      targetVisit.paidAmount = paidAmount;
+      targetVisit.balanceDue = balanceDue;
+      targetVisit.paymentStatus =
+        totalAmount === 0 || balanceDue === 0
+          ? "PAID"
+          : paidAmount > 0
+          ? "PARTIAL"
+          : "PENDING";
+      if (cb.paymentMode) targetVisit.paymentMode = cb.paymentMode;
+    }
+
+    await targetVisit.save();
   }
 
   return diagnosis;
