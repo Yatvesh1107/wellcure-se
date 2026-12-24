@@ -135,6 +135,8 @@ const updateVisit = async (visitId, data) => {
   if (!visit) throw new Error("Visit Not Found");
 
   const payload = { ...data };
+  delete payload.collectAmount;
+
   const billingKeys = [
     "casePaperFee",
     "consultationFee",
@@ -142,15 +144,21 @@ const updateVisit = async (visitId, data) => {
     "discount",
     "totalAmount",
     "paidAmount",
+    "collectAmount",
   ];
   if (billingKeys.some((key) => key in data)) {
+    const basePaid =
+      data.collectAmount !== undefined && data.collectAmount !== ""
+        ? (Number(visit.paidAmount) || 0) + (Number(data.collectAmount) || 0)
+        : data.paidAmount ?? visit.paidAmount;
+
     const merged = {
       casePaperFee: data.casePaperFee ?? visit.casePaperFee,
       consultationFee: data.consultationFee ?? visit.consultationFee,
       medicineFee: data.medicineFee ?? visit.medicineFee,
       discount: data.discount ?? visit.discount,
       totalAmount: data.totalAmount,
-      paidAmount: data.paidAmount ?? visit.paidAmount,
+      paidAmount: basePaid,
     };
     Object.assign(payload, buildBillingFields(merged));
   }

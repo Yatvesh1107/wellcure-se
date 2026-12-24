@@ -58,8 +58,54 @@ const updatePurchasePayment = async (req, res) => {
   }
 };
 
+const updatePurchase = async (req, res) => {
+  try {
+    const payload = { ...req.body };
+    if (typeof payload.items === "string") {
+      payload.items = JSON.parse(payload.items);
+    }
+    if (req.file) {
+      payload.billFile = `/uploads/inventory-bills/${req.file.filename}`;
+      payload.billFileName = req.file.originalname;
+    }
+
+    const result = await purchaseService.updatePurchase(
+      req.user,
+      req.params.id,
+      payload
+    );
+    res.status(200).json({
+      success: true,
+      data: result,
+    });
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      message: error.message,
+    });
+  }
+};
+
+const deletePurchase = async (req, res) => {
+  try {
+    const result = await purchaseService.deletePurchase(req.user, req.params.id);
+    res.status(200).json({
+      success: true,
+      message: "Purchase bill deleted successfully",
+      data: result,
+    });
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      message: error.message,
+    });
+  }
+};
+
 module.exports = {
   createPurchase,
   getPurchases,
   updatePurchasePayment,
+  updatePurchase,
+  deletePurchase,
 };

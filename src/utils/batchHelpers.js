@@ -112,8 +112,55 @@ const deductStockFEFO = (item, quantity) => {
   item.currentStock = Math.max(0, Number(item.currentStock || 0) - qty);
 };
 
+/**
+ * Reverses a previously added purchase line from `item.batches` & `item.currentStock`
+ * (matching the same expiry date first, falling back to remaining batches).
+ */
+const reverseBatchFromItem = (item, { quantity, expiryDate }) => {
+  const qty = Number(quantity) || 0;
+  if (qty <= 0) return;
+
+  if (Number(item.currentStock || 0) < qty) {
+    throw new Error(
+      `Cannot edit/delete: ${item.itemName} only has ${item.currentStock || 0} left in stock (needs ${qty})`
+    );
+  }
+
+  if (Array.isArray(item.batches) && item.batches.length > 0) {
+    const targetKey = toDateKey(normalizeExpiry(expiryDate));
+    let remaining = qty;
+
+    // 1. Deduct from batch with matching expiry date first
+    for (const batch of item.batches) {
+      if (remaining <= 0) break;
+      if (toDateKey(batch.expiryDate) !== targetKey) continue;
+      const available = Number(batch.quantity) || 0;
+      if (available <= 0) continue;
+      const take = Math.min(available, remaining);
+      batch.quantity = available - take;
+      remaining -= take;
+    }
+
+    // 2. Fallback to any remaining batches if needed
+    for (const batch of item.batches) {
+      if (remaining <= 0) break;
+      const available = Number(batch.quantity) || 0;
+      if (available <= 0) continue;
+      const take = Math.min(available, remaining);
+      batch.quantity = available - take;
+      remaining -= take;
+    }
+
+    item.batches = item.batches.filter((b) => Number(b.quantity) > 0);
+    syncItemExpiryFromBatches(item);
+  }
+
+  item.currentStock = Math.max(0, Number(item.currentStock || 0) - qty);
+};
+
 module.exports = {
   syncItemExpiryFromBatches,
   addBatchToItem,
   deductStockFEFO,
+  reverseBatchFromItem,
 };

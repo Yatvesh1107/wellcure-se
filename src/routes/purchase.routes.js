@@ -51,4 +51,19 @@ router.patch(
   purchaseController.updatePurchasePayment
 );
 
+router.put(
+  "/:id",
+  auth,
+  role("SUPER_ADMIN", "ADMIN", "FRANCHISE", "INVENTORY_MANAGER", "RECEPTIONIST", "DOCTOR"),
+  uploadBill.single("billFile"),
+  purchaseController.updatePurchase
+);
+
+router.delete(
+  "/:id",
+  auth,
+  role("SUPER_ADMIN", "ADMIN", "FRANCHISE", "INVENTORY_MANAGER", "RECEPTIONIST", "DOCTOR"),
+  purchaseController.deletePurchase
+);
+
 module.exports = router;

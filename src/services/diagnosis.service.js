@@ -151,16 +151,17 @@ const attachAmounts = async (diagnoses) => {
     const discount = best ? Number(best.discount) || 0 : 0;
     const medicine = visitMedicine + medicineSaleTotal;
 
+    const visitNetTotal = Math.max(0, casePaper + consultation + visitMedicine - discount);
     const total = Math.max(0, casePaper + consultation + medicine + treatment - discount);
     const visitPaid = best
-      ? Number(
-          best.paidAmount ?? Math.max(0, casePaper + consultation + visitMedicine - discount)
-        ) || 0
+      ? Number(best.paidAmount ?? visitNetTotal) || 0
       : 0;
+    const visitBalance = Math.max(0, visitNetTotal - visitPaid);
     const paid = Math.max(0, visitPaid + treatment + medicineSaleTotal);
     const balanceDue = Math.max(0, total - paid);
 
     d.amount = {
+      visitId: best ? best._id : null,
       casePaper,
       consultation,
       medicine,
@@ -169,6 +170,8 @@ const attachAmounts = async (diagnoses) => {
       total,
       paid,
       balanceDue,
+      visitPaid,
+      visitBalance,
     };
   });
 };
