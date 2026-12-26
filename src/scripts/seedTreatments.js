@@ -17,6 +17,16 @@ const DEFAULT_TREATMENTS = [
   "LHR Treatment (Laser Hair Reduction)",
   "RF Treatment",
   "Medifacials",
+  "Hair fall",
+  "Dandruff",
+  "Alopecia areata",
+  "Fungal infection",
+  "Psoriasis",
+  "Allergic dermatitis",
+  "Melasma",
+  "Acne",
+  "Acne marks",
+  "Pigmentation",
 ];
 
 const seedTreatments = async () => {
